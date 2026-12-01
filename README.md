@@ -127,7 +127,15 @@ available, it is displayed, never modified.
 
 ## Installation
 
-Download the installer or the portable ZIP from the
+With WinGet:
+
+```powershell
+winget install tanakamasayuki.WSLUSBIdentityManager
+```
+
+Update it later with `winget upgrade tanakamasayuki.WSLUSBIdentityManager`.
+
+Or download the installer or the portable ZIP from the
 [latest release](https://github.com/tanakamasayuki/wsl-usb-identity-manager/releases/latest).
 
 | | |

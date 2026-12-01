@@ -123,7 +123,15 @@ CH340 の先の基板が、抜かれている間に載せ替えられたかど�
 
 ## インストール
 
-[最新リリース](https://github.com/tanakamasayuki/wsl-usb-identity-manager/releases/latest) からインストーラまたはポータブル ZIP を取得してください。
+WinGet の場合:
+
+```powershell
+winget install tanakamasayuki.WSLUSBIdentityManager
+```
+
+更新は `winget upgrade tanakamasayuki.WSLUSBIdentityManager` で行えます。
+
+または [最新リリース](https://github.com/tanakamasayuki/wsl-usb-identity-manager/releases/latest) からインストーラまたはポータブル ZIP を取得してください。
 
 | | |
 | --- | --- |
