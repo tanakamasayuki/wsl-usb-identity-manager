@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.0 - 2026-12-17
+
 - (EN) Shows USB link speed in the device list and speed, USB version, declared maximum bus current, power source and remote wake support in the selected device's details. The READMEs now include the local release build command.
 - (JA) デバイス一覧に USB 接続速度を表示し、選択したデバイスの詳細に速度、USB 規格、申告最大電流、給電方式、リモートウェイク対応を表示する。README にローカルでのリリースビルド手順を追加した。
 - (EN) Fix: updating left the application closed. The installer closes a running copy to replace it, and nothing started it again — so after a `winget upgrade` it stayed gone until the next sign-in. A copy that was running before the update is now started again afterwards, in the tray.
