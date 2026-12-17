@@ -141,6 +141,21 @@ winget install tanakamasayuki.WSLUSBIdentityManager
 **コード署名はしていません。** ダウンロードの実績が積み上がるまで、
 初回起動時に Windows SmartScreen の警告が出ます。
 
+## ソースからビルド
+
+Windows でリポジトリのルートを開き、初回または npm のロックファイルが変わったときに
+`npm ci` を実行します。リリース版の実行ファイルを手元で更新するには、次を実行します。
+
+```powershell
+npx tauri build --no-bundle
+```
+
+フロントエンドもビルドされ、`target/release/wsl-usb-identity-manager.exe` が更新されます。
+NSIS インストーラも作る場合は `npx tauri build`、開発サーバーで動かす場合は
+`npx tauri dev` を使います。
+
+必要なツールは [リリース手順](docs/release.ja.md#手元でビルドする) を参照してください。
+
 ## ドキュメント
 
 各ドキュメントは英語版と日本語版があり、先頭で相互にリンクしています。

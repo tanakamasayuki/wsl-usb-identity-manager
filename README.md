@@ -146,6 +146,21 @@ Or download the installer or the portable ZIP from the
 Builds are not code-signed, so Windows SmartScreen warns on first run until the
 download has built up a reputation.
 
+## Build from source
+
+From the repository root on Windows, run `npm ci` on the first build and whenever
+the npm lockfile changes. To update the release executable locally, run
+
+```powershell
+npx tauri build --no-bundle
+```
+
+This builds the frontend and writes `target/release/wsl-usb-identity-manager.exe`.
+Use `npx tauri build` to build the NSIS installer as well. Use `npx tauri dev`
+to run the app with the development server.
+
+See the [release guide](docs/release.md#building-it-yourself) for the build prerequisites.
+
 ## Documentation
 
 Every document is kept in English and Japanese, linked to each other at the top.

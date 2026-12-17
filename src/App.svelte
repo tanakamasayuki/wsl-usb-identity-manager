@@ -246,7 +246,7 @@
 
   async function refresh() {
     try {
-      const next = await listDevices();
+      const next = await listDevices(selected?.instanceId ?? null);
       // Publish first: the queue looks arrivals up in `devices`, and an arrival
       // is by definition absent from the previous list.
       devices = next;
@@ -619,7 +619,7 @@
   async function attachAutomatically(device: DeviceView) {
     attachingIds = new Set(attachingIds).add(device.instanceId);
     try {
-      devices = await runOperation(device.instanceId, "attach");
+      devices = await runOperation(device.instanceId, "attach", selected?.instanceId ?? null);
       error = null;
     } catch (e) {
       fail(`auto attach on ${device.instanceId}`, e);
@@ -884,7 +884,7 @@
       operation === "bind" || operation === "unbind" ? "busy.admin" : `busy.${operation}`,
     );
     try {
-      devices = await runOperation(device.instanceId, operation);
+      devices = await runOperation(device.instanceId, operation, selected?.instanceId ?? null);
       error = null;
     } catch (e) {
       fail(`${operation} on ${device.instanceId}`, e);
@@ -1151,6 +1151,7 @@
     {#if selected}
       {@const identity = selected.identity}
       {@const outcome = probeFor(selected)}
+      {@const usb = selected.usbConnection}
       <div class="detail">
         <div class="detail-head">
           <strong>{selected.name}</strong>
@@ -1169,7 +1170,7 @@
           more rows than this is.
         -->
         <dl>
-          <dt>{t("detail.port")}</dt>
+          <dt>{t("col.connection")}</dt>
           <dd>{selected.busId ?? "—"} / {selected.comPort ?? "—"}</dd>
           <dt>{t("detail.vidpid")}</dt>
           <dd>
@@ -1183,6 +1184,27 @@
           <dd class="wide" title={t("detail.location.hint")}>
             <code>{selected.portChain ?? "—"}</code>
             <span class="note">{selected.locationPath ?? ""}</span>
+          </dd>
+
+          <dt>{t("detail.usb_speed")}</dt>
+          <dd>{usb?.speed ? t(`usb.speed.${usb.speed}`) : "—"}</dd>
+          <dt>{t("detail.usb_version")}</dt>
+          <dd>{usb?.version ?? "—"}</dd>
+
+          <dt>{t("detail.usb_max_power")}</dt>
+          <dd title={t("detail.usb_max_power.hint")}>
+            {usb?.configuration ? `${usb.configuration.maxPowerMa} mA` : "—"}
+          </dd>
+          <dt>{t("detail.usb_power")}</dt>
+          <dd title={usb?.configuration?.remoteWakeup ? t("detail.usb_remote_wakeup") : undefined}>
+            {#if usb?.configuration}
+              {t(usb.configuration.selfPowered ? "usb.self_powered" : "usb.bus_powered")}
+              {#if usb.configuration.remoteWakeup}
+                <span class="note"> / {t("detail.usb_remote_wakeup")}</span>
+              {/if}
+            {:else}
+              —
+            {/if}
           </dd>
 
           <dt>{t("detail.driver")}</dt>
@@ -1642,7 +1664,7 @@
 
   footer {
     flex: 0 0 auto;
-    height: 150px;
+    height: 184px;
     /* The detail pane exists to be read off and pasted elsewhere — instance
        ids, location paths, identity keys. The list above stays unselectable so
        dragging across rows still selects rows. */
@@ -1670,6 +1692,7 @@
     gap: 10px;
     margin-bottom: 8px;
     overflow: hidden;
+    white-space: nowrap;
   }
 
   .detail-head code {

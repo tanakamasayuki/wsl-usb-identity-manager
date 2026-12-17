@@ -22,6 +22,15 @@ export interface DeviceView {
    */
   parentInstanceId?: string;
   portAddress?: number;
+  usbConnection: {
+    speed: "LS" | "FS" | "HS" | "SS" | "SSP" | null;
+    version: string | null;
+    configuration: {
+      maxPowerMa: number;
+      selfPowered: boolean;
+      remoteWakeup: boolean;
+    } | null;
+  } | null;
 
   state: "not shared" | "shared" | "attached" | "absent";
   /** usbipd still reports a bus id. True even while attached. */

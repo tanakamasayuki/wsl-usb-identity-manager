@@ -24,8 +24,13 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Get_Device_Interface_ListW, CR_SUCCESS,
 };
 use windows::Win32::Devices::Usb::{
-    GUID_DEVINTERFACE_USB_HUB, IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX,
-    IOCTL_USB_GET_NODE_INFORMATION, USB_NODE_CONNECTION_INFORMATION_EX, USB_NODE_INFORMATION,
+    GUID_DEVINTERFACE_USB_HUB, IOCTL_USB_GET_DESCRIPTOR_FROM_NODE_CONNECTION,
+    IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX, IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX_V2,
+    IOCTL_USB_GET_NODE_INFORMATION, USB_CONFIG_REMOTE_WAKEUP, USB_CONFIG_SELF_POWERED,
+    USB_CONFIGURATION_DESCRIPTOR, USB_CONFIGURATION_DESCRIPTOR_TYPE, USB_DESCRIPTOR_REQUEST_0,
+    USB_DEVICE_SPEED, USB_NODE_CONNECTION_INFORMATION_EX, USB_NODE_CONNECTION_INFORMATION_EX_V2,
+    USB_NODE_INFORMATION, USB_PROTOCOLS, UsbFullSpeed as USB_FULL_SPEED,
+    UsbHighSpeed as USB_HIGH_SPEED, UsbLowSpeed as USB_LOW_SPEED, UsbSuperSpeed as USB_SUPER_SPEED,
 };
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::IO::DeviceIoControl;
@@ -50,6 +55,55 @@ pub struct HubPort {
     /// Only to line the port up against a row in the device list; the device's
     /// own enumeration is the authority on what it is.
     pub vid_pid: Option<String>,
+    pub speed: Option<LinkSpeed>,
+    pub usb_version: Option<String>,
+    #[serde(skip)]
+    configuration_value: u8,
+    #[serde(skip)]
+    configuration_count: u8,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum LinkSpeed {
+    #[serde(rename = "LS")]
+    Low,
+    #[serde(rename = "FS")]
+    Full,
+    #[serde(rename = "HS")]
+    High,
+    #[serde(rename = "SS")]
+    Super,
+    #[serde(rename = "SSP")]
+    SuperPlus,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Configuration {
+    pub max_power_ma: u16,
+    pub self_powered: bool,
+    pub remote_wakeup: bool,
+}
+
+/// Read only the selected device's active configuration descriptor.
+pub fn configuration(instance_id: &str, port: &HubPort) -> Option<Configuration> {
+    if port.configuration_value == 0 {
+        return None;
+    }
+    let units = match port.speed? {
+        LinkSpeed::Low | LinkSpeed::Full | LinkSpeed::High => 2,
+        LinkSpeed::Super | LinkSpeed::SuperPlus => 8,
+    };
+    let handle = open(&interface_path(instance_id).ok()?).ok()?;
+    let descriptor = (0..port.configuration_count)
+        .filter_map(|index| configuration_descriptor(&handle, port.port, index))
+        .find(|descriptor| descriptor.bConfigurationValue == port.configuration_value)?;
+    let attributes = u32::from(descriptor.bmAttributes);
+    Some(Configuration {
+        max_power_ma: u16::from(descriptor.MaxPower) * units,
+        self_powered: attributes & USB_CONFIG_SELF_POWERED != 0,
+        remote_wakeup: attributes & USB_CONFIG_REMOTE_WAKEUP != 0,
+    })
 }
 
 /// Whether a device node is a hub, and what its ports are doing.
@@ -171,17 +225,118 @@ fn connection(handle: &std::fs::File, port: u32) -> Result<HubPort> {
     let connected = status == 1;
     // The descriptor sits in a packed struct, so the fields are copied out
     // rather than referenced.
-    let (vid, pid) = {
-        let d = info.DeviceDescriptor;
-        (d.idVendor, d.idProduct)
-    };
+    let descriptor = info.DeviceDescriptor;
+    let (vid, pid, version) = (descriptor.idVendor, descriptor.idProduct, descriptor.bcdUSB);
     Ok(HubPort {
         port,
         status,
         status_name: status_name(status),
         connected,
         vid_pid: connected.then(|| format!("{vid:04x}:{pid:04x}")),
+        speed: connected
+            .then(|| link_speed(handle, port, info.Speed, version))
+            .flatten(),
+        usb_version: (connected && version != 0)
+            .then(|| format!("{:x}.{:02x}", version >> 8, version & 0xff)),
+        configuration_value: info.CurrentConfigurationValue,
+        configuration_count: descriptor.bNumConfigurations,
     })
+}
+
+fn link_speed(handle: &std::fs::File, port: u32, speed: u8, version: u16) -> Option<LinkSpeed> {
+    match USB_DEVICE_SPEED(i32::from(speed)) {
+        USB_LOW_SPEED => Some(LinkSpeed::Low),
+        USB_FULL_SPEED => Some(LinkSpeed::Full),
+        // Windows can report High Speed in EX even on a SuperSpeed link.
+        USB_HIGH_SPEED if version < 0x0300 => Some(LinkSpeed::High),
+        USB_HIGH_SPEED | USB_SUPER_SPEED => {
+            let size = std::mem::size_of::<USB_NODE_CONNECTION_INFORMATION_EX_V2>() as u32;
+            let mut info = USB_NODE_CONNECTION_INFORMATION_EX_V2 {
+                ConnectionIndex: port,
+                Length: size,
+                SupportedUsbProtocols: USB_PROTOCOLS { ul: 1 << 2 }, // Usb300
+                ..Default::default()
+            };
+            let buffer = std::ptr::addr_of_mut!(info).cast();
+            let mut returned = 0;
+            // SAFETY: the same initialized structure is the input and output buffer.
+            let result = unsafe {
+                DeviceIoControl(
+                    HANDLE(handle.as_raw_handle()),
+                    IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX_V2,
+                    Some(buffer),
+                    size,
+                    Some(buffer),
+                    size,
+                    Some(&mut returned),
+                    None,
+                )
+            };
+            if result.is_err() || returned < size {
+                return None;
+            }
+            // SAFETY: ul is the 32-bit view of the returned flag bits.
+            let flags = unsafe { info.Flags.ul };
+            const OPERATING_AT_SS_OR_HIGHER: u32 = 1 << 0;
+            const OPERATING_AT_SSP_OR_HIGHER: u32 = 1 << 2;
+            if flags & OPERATING_AT_SSP_OR_HIGHER != 0 {
+                Some(LinkSpeed::SuperPlus)
+            } else if flags & OPERATING_AT_SS_OR_HIGHER != 0 {
+                Some(LinkSpeed::Super)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn configuration_descriptor(
+    handle: &std::fs::File,
+    port: u32,
+    index: u8,
+) -> Option<USB_CONFIGURATION_DESCRIPTOR> {
+    #[repr(C, packed)]
+    struct Request {
+        port: u32,
+        setup: USB_DESCRIPTOR_REQUEST_0,
+        descriptor: USB_CONFIGURATION_DESCRIPTOR,
+    }
+
+    let descriptor_size = std::mem::size_of::<USB_CONFIGURATION_DESCRIPTOR>();
+    let mut request = Request {
+        port,
+        setup: USB_DESCRIPTOR_REQUEST_0 {
+            bmRequest: 0x80, // Device-to-host standard device request
+            bRequest: 6,     // GET_DESCRIPTOR
+            wValue: ((USB_CONFIGURATION_DESCRIPTOR_TYPE as u16) << 8) | u16::from(index),
+            wIndex: 0,
+            wLength: descriptor_size as u16,
+        },
+        descriptor: USB_CONFIGURATION_DESCRIPTOR::default(),
+    };
+    let size = std::mem::size_of::<Request>() as u32;
+    let buffer = std::ptr::addr_of_mut!(request).cast();
+    let mut returned = 0;
+    // SAFETY: the packed request has the Windows header followed by a descriptor-sized buffer.
+    unsafe {
+        DeviceIoControl(
+            HANDLE(handle.as_raw_handle()),
+            IOCTL_USB_GET_DESCRIPTOR_FROM_NODE_CONNECTION,
+            Some(buffer),
+            size,
+            Some(buffer),
+            size,
+            Some(&mut returned),
+            None,
+        )
+    }
+    .ok()?;
+    let descriptor = request.descriptor;
+    (returned >= size
+        && usize::from(descriptor.bLength) >= descriptor_size
+        && u32::from(descriptor.bDescriptorType) == USB_CONFIGURATION_DESCRIPTOR_TYPE)
+        .then_some(descriptor)
 }
 
 /// `USB_CONNECTION_STATUS`, which the crate exposes as a bare integer.

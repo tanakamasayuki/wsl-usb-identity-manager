@@ -138,8 +138,8 @@ export function onOpenSettings(handler: () => void): Promise<() => void> {
 }
 
 /** Reads the current state. Probes nothing, so it is safe to poll. */
-export function listDevices(): Promise<DeviceView[]> {
-  return invoke<DeviceView[]>("list_devices");
+export function listDevices(selectedId: string | null): Promise<DeviceView[]> {
+  return invoke<DeviceView[]>("list_devices", { selectedId });
 }
 
 /**
@@ -164,6 +164,7 @@ export function probeDevice(
 export function runOperation(
   instanceId: string,
   operation: Operation,
+  selectedId: string | null,
 ): Promise<DeviceView[]> {
-  return invoke<DeviceView[]>("run_operation", { instanceId, operation });
+  return invoke<DeviceView[]>("run_operation", { instanceId, operation, selectedId });
 }

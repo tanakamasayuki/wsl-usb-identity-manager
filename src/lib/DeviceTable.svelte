@@ -170,6 +170,11 @@
             {#if portLabel !== null}
               <span class="port">{portLabel}</span>
             {/if}
+            {#if device.usbConnection?.speed}
+              <span class="speed" title={t(`usb.speed.${device.usbConnection.speed}`)}>
+                {device.usbConnection.speed}
+              </span>
+            {/if}
             <!-- The name Windows reports, unchanged. Identifying a board does
                  not rename the device it is plugged into. -->
             <span class="primary">{device.name}</span>
@@ -451,6 +456,12 @@
 
   .primary {
     font-weight: 600;
+  }
+
+  .speed {
+    margin-right: 4px;
+    font-size: 11px;
+    color: var(--fg-muted);
   }
 
   /* The indent lives on the cell's padding rather than on a spacer element, so

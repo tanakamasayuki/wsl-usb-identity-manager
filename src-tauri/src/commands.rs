@@ -137,10 +137,10 @@ pub fn log_message(level: String, message: String) {
 /// Reads the current state. Probes nothing (requirement R4.6), so this is safe
 /// to call on a timer or on every device-change event.
 #[tauri::command]
-pub async fn list_devices() -> Result<Vec<DeviceView>, String> {
-    off_thread("listing devices", || {
+pub async fn list_devices(selected_id: Option<String>) -> Result<Vec<DeviceView>, String> {
+    off_thread("listing devices", move || {
         let snapshot = Snapshot::capture().map_err(to_message)?;
-        Ok(to_views(&snapshot))
+        Ok(to_views(&snapshot, selected_id.as_deref()))
     })
     .await
 }
@@ -164,7 +164,7 @@ fn usb_ids() -> &'static UsbIds {
     })
 }
 
-fn to_views(snapshot: &Snapshot) -> Vec<DeviceView> {
+fn to_views(snapshot: &Snapshot, selected_id: Option<&str>) -> Vec<DeviceView> {
     let ids = usb_ids();
     // Read once for the whole list: every row is measured against the same
     // rules, and reading them per device would take the lock as many times.
@@ -211,7 +211,36 @@ fn to_views(snapshot: &Snapshot) -> Vec<DeviceView> {
                     .zip(row.port_address())
                     .map(|(hub, at)| (hub.to_owned(), at)),
             );
-            DeviceView::from_row(row, ids, identity, last, port, &rules)
+            let mut view = DeviceView::from_row(row, ids, identity, last, port, &rules);
+            // Use the current enumeration for readings. The remembered port
+            // used by the tree can outlive the node that supplied it.
+            view.usb_connection =
+                row.parent_instance_id()
+                    .zip(row.port_address())
+                    .and_then(|(parent, address)| {
+                        if ppps::recorded(parent, address) == Some(ppps::PortPower::SwitchedOff) {
+                            return None;
+                        }
+                        let hub = snapshot
+                            .hubs
+                            .iter()
+                            .find(|hub| hub.instance_id.eq_ignore_ascii_case(parent))?;
+                        let port = hub
+                            .ports
+                            .iter()
+                            .find(|port| port.port == address && port.connected)?;
+                        if row.instance_id.vid_pid_string().as_ref()? != port.vid_pid.as_ref()? {
+                            return None;
+                        }
+                        Some(crate::view::UsbConnectionView {
+                            speed: port.speed,
+                            version: port.usb_version.clone(),
+                            configuration: (selected_id == Some(row.instance_id.raw.as_str()))
+                                .then(|| wuim_core::hub::configuration(&hub.instance_id, port))
+                                .flatten(),
+                        })
+                    });
+            view
         })
         .collect()
 }
@@ -513,6 +542,7 @@ pub fn write_settings(settings: SettingsView) -> Result<(), String> {
 pub async fn run_operation(
     instance_id: String,
     operation: Operation,
+    selected_id: Option<String>,
 ) -> Result<Vec<DeviceView>, String> {
     logging::info(&format!("{operation:?} requested for {instance_id}"));
     let started = Instant::now();
@@ -546,7 +576,7 @@ pub async fn run_operation(
     ));
     // Hand back the new state rather than leaving the UI to poll for it: an
     // attach changes several fields at once and the user just asked for it.
-    list_devices().await
+    list_devices(selected_id).await
 }
 
 /// Asks a board what it is.

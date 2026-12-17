@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use wuim_core::UsbIds;
 use wuim_core::autoattach::{self, Candidate, Rule, RuleKind};
+use wuim_core::hub::{Configuration, LinkSpeed};
 use wuim_core::snapshot::DeviceRow;
 use wuim_core::store::{self, Settings};
 use wuim_probe::TargetIdentity;
@@ -42,6 +43,7 @@ pub struct DeviceView {
     pub parent_instance_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub port_address: Option<u32>,
+    pub usb_connection: Option<UsbConnectionView>,
 
     // usbipd state, pre-computed so the table does not have to derive it.
     pub state: &'static str,
@@ -98,6 +100,14 @@ pub struct DeviceView {
     /// restart, so how old it is decides how much it is worth.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_identified_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbConnectionView {
+    pub speed: Option<LinkSpeed>,
+    pub version: Option<String>,
+    pub configuration: Option<Configuration>,
 }
 
 /// The hub tree, and what this application has asked of its ports.
@@ -381,6 +391,7 @@ impl DeviceView {
             port_chain: row.windows.as_ref().and_then(|w| w.port_chain()),
             parent_instance_id: port.as_ref().map(|(hub, _)| hub.clone()),
             port_address: port.as_ref().map(|(_, at)| *at),
+            usb_connection: None,
 
             state: row.sharing_state().label(),
             present: usbipd.is_some_and(|d| d.is_connected()),
